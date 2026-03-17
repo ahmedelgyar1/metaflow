@@ -173,20 +173,41 @@ def check_for_acyclicity(graph):
         "by fixing self.next() transitions."
     )
 
-    def check_path(node, seen):
-        for n in node.out_funcs:
-            if node.type == "split-switch" and n == node.name:
-                continue
-            if n in seen:
-                path = "->".join(seen + [n])
-                raise LintWarn(
-                    msg.format(path), node.tail_next_lineno, node.source_file
-                )
-            else:
-                check_path(graph[n], seen + [n])
+    color = {}
+    path = []
+    path_index = {}
 
     for start in graph:
-        check_path(start, [])
+        if start.name in color:
+            continue
+        stack = [(start.name, iter(graph[start.name].out_funcs))]
+        color[start.name] = "gray"
+        path.append(start.name)
+        path_index[start.name] = len(path) - 1
+
+        while stack:
+            node_name, children = stack[-1]
+            node = graph[node_name]
+            try:
+                n = next(children)
+                if node.type == "split-switch" and n == node_name:
+                    continue
+                if color.get(n) == "gray":
+                    cycle_start = path_index[n]
+                    cycle_path = "->".join(path[cycle_start:] + [n])
+                    raise LintWarn(
+                        msg.format(cycle_path), node.tail_next_lineno, node.source_file
+                    )
+                elif n not in color:
+                    color[n] = "gray"
+                    path.append(n)
+                    path_index[n] = len(path) - 1
+                    stack.append((n, iter(graph[n].out_funcs)))
+            except StopIteration:
+                stack.pop()
+                exiting = path.pop()
+                del path_index[exiting]
+                color[exiting] = "black"
 
 
 @linter.ensure_static_graph
